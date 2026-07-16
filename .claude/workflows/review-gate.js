@@ -114,6 +114,15 @@ const results = await pipeline(
   },
 )
 
+// A stage-1 agent that THROWS (e.g. terminal API error) drops its item to null and
+// skips stage 2, bypassing the failedDimensions handler there. Derive failures from
+// the result slots too: every dimension must have produced a real result array.
+results.forEach((r, i) => {
+  if (!Array.isArray(r) && !failedDimensions.includes(dimensions[i].name)) {
+    failedDimensions.push(dimensions[i].name)
+  }
+})
+
 const confirmed = results.filter(Boolean).flat().filter(Boolean).filter(f => f.survives)
 const blockers = confirmed.filter(f => f.severity === 'blocker')
 const minors = confirmed.filter(f => f.severity === 'minor')
