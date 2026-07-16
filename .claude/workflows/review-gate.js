@@ -92,6 +92,7 @@ const results = await pipeline(
           [1, 2].map(i => () =>
             agent(
               SKEPTIC +
+                `Review dimension: ${dimension.name} — ${dimension.lens}. ` +
                 `A ${dimension.name} reviewer of the diff vs ${base} reported this finding: ` +
                 `${finding.file}:${finding.line} — ${finding.summary}. ` +
                 `Claimed failure scenario: ${finding.failure_scenario}. ` +
