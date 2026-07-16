@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PRIORITY = {"priority:critical": 0, "priority:high": 1, "priority:medium": 2, "priority:low": 3}
 DEFAULT_PRIORITY = 2.5  # unlabeled sits between medium and low
 SKIP_LABELS = {"agent-running", "decision-needed", "blocked"}
+TYPE_PLAYBOOK = {"code": "ship-code", "research": "ingest-source", "ops": "ops-run", "content": "content-batch"}
 
 
 def load_queues():
@@ -97,7 +98,7 @@ def main():
         else:
             task = tasks[0]
             print(fmt(task))
-            print(f"playbook: {task['type'] or task['playbook']}")
+            print(f"playbook: {TYPE_PLAYBOOK.get(task['type'], task['playbook'])}")
     elif cmd in {"claim", "release", "done"}:
         if len(argv) < 2:
             sys.exit(f"usage: bin/queue {cmd} <owner>/<repo>#<number>")
