@@ -11,22 +11,31 @@ export const meta = {
 // Generalized 2026-07-16 from ethanadams.dev ship-review.js. Behavior preserved:
 // fail-closed on errored dimensions, unverified findings survive conservatively.
 
-const base = (args && args.base) || 'origin/master'
-const repoDir = (args && args.repoDir) || null
-const where = repoDir ? `Work inside the repo at ${repoDir}. ` : ''
+// Some callers deliver args as a JSON string — normalize before reading anything.
+const input = typeof args === 'string' ? JSON.parse(args) : (args || {})
+// No default base: the repos this gate serves disagree on master vs main, and a bad
+// ref makes every skeptic diff nothing and the gate pass vacuously. Fail closed here.
+if (!input.base) throw new Error('review-gate requires args.base (e.g. "origin/main") — no default')
+if (!input.repoDir) throw new Error('review-gate requires args.repoDir (absolute path to the repo under review)')
+const base = input.base
+const repoDir = input.repoDir
+const where = `Work inside the repo at ${repoDir}. `
 
 const DEFAULT_DIMENSIONS = [
   { name: 'correctness', lens: 'state, async, and boundary errors a real user of this change would hit' },
   { name: 'scope', lens: 'unrelated changes, stray files, complexity an existing utility already covers' },
   { name: 'tests', lens: 'changed behavior with no regression check, or tests asserting implementation not behavior' },
 ]
-const dimensions = (args && args.dimensions && args.dimensions.length) ? args.dimensions : DEFAULT_DIMENSIONS
+const dimensions = (input.dimensions && input.dimensions.length) ? input.dimensions : DEFAULT_DIMENSIONS
 
 const SKEPTIC =
   'You are a read-only adversarial reviewer. Never edit files; use read-only git commands and ' +
   'file reads. ' + where + 'Assume the author is a rival company that did a kind of bad job; ' +
   'demand evidence from the code in front of you. Style preferences and hypotheticals that ' +
-  'depend on code not in this repo do not count. An empty result is a valid result. '
+  'depend on code not in this repo do not count. An empty result is a valid result — but ' +
+  'ONLY after the diff command itself succeeded: if git cannot resolve the base ref or the ' +
+  'diff/status commands fail, report THAT as a blocker finding (file "review-gate", line 0) ' +
+  'instead of returning empty. '
 
 const FINDINGS_SCHEMA = {
   type: 'object',

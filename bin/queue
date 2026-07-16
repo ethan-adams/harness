@@ -112,8 +112,9 @@ def main():
             print(f"released {repo}#{num}")
         else:
             body = None
-            if "-m" in argv:
-                body = argv[argv.index("-m") + 1]
+            flag_index = argv.index("-m") if "-m" in argv else -1
+            if 0 <= flag_index < len(argv) - 1:
+                body = argv[flag_index + 1]
             if not body:
                 sys.exit("done requires -m \"evidence summary\"")
             gh(["issue", "comment", num, "--repo", repo, "--body", body])

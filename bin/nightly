@@ -12,6 +12,11 @@
 
 set -euo pipefail
 
+# launchd provides a minimal PATH; claude and uv live in ~/.local/bin. Setting it
+# here (not only in the plist) means the script works identically from launchd,
+# cron, or a shell — and --dry-run validates the exact environment the real run uses.
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
 HARNESS_DIR="${0:a:h:h}"
 LOG_DIR="$HARNESS_DIR/logs"
 mkdir -p "$LOG_DIR"
