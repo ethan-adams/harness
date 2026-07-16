@@ -42,6 +42,11 @@ prefix; trailer `Harness-Managed: true`; pull --rebase before push.
 
 ## Constraints (durable)
 
+- **Notify Ethan's devices on real events** (PushNotification tool, ≤200 chars, lead
+  with the actionable fact): a task/batch finished while he's away, production push +
+  CI/smoke outcome, anything labeled `decision-needed`, a loop milestone. Never for
+  routine mid-task progress. If the tool is unavailable (headless run), the written
+  report is the fallback — never block on notification failure.
 - Zero monthly cost: git + markdown + `gh` + local compute only.
 - Wiki repo is private and may hold private material; never copy from it into public
   repos, issue bodies on public repos, or deployed surfaces.

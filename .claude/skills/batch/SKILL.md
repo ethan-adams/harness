@@ -18,4 +18,6 @@ Autonomous mode: no user in the loop, run to completion.
    `~/dev/wiki/ops/batch-reports/<yyyy-mm-dd>.md` (per-task: ref, outcome, evidence
    link/SHA; plus anything labeled `decision-needed`), link it from `index.md` under
    Ops, append `log.md`, commit the wiki.
-4. Final message = the batch report content. Failures and skips stated plainly.
+4. Notify Ethan's devices (PushNotification, one message): tasks completed/failed count
+   + the single most important outcome or decision needed. Skip silently if unavailable.
+5. Final message = the batch report content. Failures and skips stated plainly.

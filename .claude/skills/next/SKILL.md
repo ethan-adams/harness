@@ -23,4 +23,6 @@ Follow the root `CLAUDE.md` contract; the user is not in the loop.
    (`gh issue edit ... --add-label decision-needed`), `bin/queue release <ref>`, record
    what decision is needed in the issue, and report — do not guess.
 
-End by reporting evidence in the playbook's evidence format.
+End by reporting evidence in the playbook's evidence format. If the task shipped to
+production, hit a `decision-needed` boundary, or ran long enough that Ethan likely
+walked away, also send a PushNotification (one line, the actionable fact first).
