@@ -1,0 +1,33 @@
+#!/bin/zsh
+# Nightly autonomous batch: drain the queues via /batch and leave the report in the wiki.
+# Invoked by launchd (see scheduling/com.ethanadams.harness.nightly.plist) or manually.
+#
+#   bin/nightly            run the batch
+#   bin/nightly --dry-run  print the command that would run, verify prerequisites, exit
+#
+# Unattended runs need permissions pre-granted: --permission-mode acceptEdits covers
+# file edits; gh/git/bin-queue commands should be allowlisted in this repo's
+# .claude/settings.json (run /fewer-permission-prompts after a few interactive
+# sessions to generate the allowlist from real usage).
+
+set -euo pipefail
+
+HARNESS_DIR="${0:a:h:h}"
+LOG_DIR="$HARNESS_DIR/logs"
+mkdir -p "$LOG_DIR"
+STAMP="$(date +%Y-%m-%d)"
+
+CMD=(claude -p "/batch 5" --permission-mode acceptEdits)
+
+if [[ "${1:-}" == "--dry-run" ]]; then
+  echo "would run: cd $HARNESS_DIR && ${CMD[@]} >> $LOG_DIR/$STAMP.log"
+  command -v claude >/dev/null || { echo "MISSING: claude CLI not on PATH"; exit 1 }
+  command -v gh >/dev/null || { echo "MISSING: gh CLI not on PATH"; exit 1 }
+  gh auth status >/dev/null 2>&1 || { echo "MISSING: gh not authenticated"; exit 1 }
+  [[ -d "$HOME/dev/wiki/.git" ]] || { echo "MISSING: ~/dev/wiki is not a git repo"; exit 1 }
+  echo "prerequisites OK"
+  exit 0
+fi
+
+cd "$HARNESS_DIR"
+"${CMD[@]}" >> "$LOG_DIR/$STAMP.log" 2>&1

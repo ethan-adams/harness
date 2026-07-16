@@ -1,0 +1,20 @@
+# Registered task queues. bin/queue reads this; wiki/index.md mirrors it for humans.
+# Priority order across repos: priority label first, then lowest issue number,
+# repos in listed order as the final tiebreak.
+
+[[queues]]
+repo = "ethan-adams/harness"
+types = ["research", "ops", "content"]   # type:<x> label selects the playbook
+default_playbook = "ops-run"
+
+[[queues]]
+repo = "ethan-adams/ethanadams.dev"
+types = ["code"]
+default_playbook = "ship-code"
+note = "repo has its own /ship contract; playbook defers to repo CLAUDE.md"
+
+[[queues]]
+repo = "ethan-adams/garden-nursery"
+types = ["code"]
+default_playbook = "ship-code"
+note = "fast-ship variant; repo CLAUDE.md wins on specifics"

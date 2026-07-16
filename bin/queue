@@ -1,0 +1,127 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# ///
+"""Cross-repo task queue CLI over GitHub Issues. Stdlib-only; shells out to gh.
+
+Queues and labels are defined in queue.toml (repo root). Priority: priority label,
+then lowest issue number, then queue order in queue.toml.
+
+  bin/queue list                 all agent-ready issues across queues, priority order
+  bin/queue next                 the single issue /next should claim (no side effects)
+  bin/queue claim <repo>#<num>   add agent-running + claim comment
+  bin/queue release <repo>#<num> remove agent-running (put it back)
+  bin/queue done <repo>#<num> -m "evidence"   comment + close + remove agent-running
+"""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PRIORITY = {"priority:critical": 0, "priority:high": 1, "priority:medium": 2, "priority:low": 3}
+DEFAULT_PRIORITY = 2.5  # unlabeled sits between medium and low
+SKIP_LABELS = {"agent-running", "decision-needed", "blocked"}
+
+
+def load_queues():
+    import tomllib
+
+    with open(ROOT / "queue.toml", "rb") as f:
+        return tomllib.load(f)["queues"]
+
+
+def gh(args, check=True):
+    result = subprocess.run(["gh"] + args, capture_output=True, text=True)
+    if check and result.returncode != 0:
+        sys.exit(f"gh {' '.join(args)} failed:\n{result.stderr.strip()}")
+    return result.stdout
+
+
+def fetch_ready(repo):
+    out = gh([
+        "issue", "list", "--repo", repo, "--label", "agent-ready", "--state", "open",
+        "--json", "number,title,labels", "--limit", "100",
+    ])
+    issues = []
+    for issue in json.loads(out):
+        labels = {l["name"] for l in issue["labels"]}
+        if labels & SKIP_LABELS:
+            continue
+        priority = min((PRIORITY[l] for l in labels if l in PRIORITY), default=DEFAULT_PRIORITY)
+        task_type = next((l.split(":", 1)[1] for l in sorted(labels) if l.startswith("type:")), None)
+        issues.append({
+            "repo": repo, "number": issue["number"], "title": issue["title"],
+            "priority": priority, "type": task_type,
+        })
+    return issues
+
+
+def ranked():
+    tasks = []
+    for order, queue in enumerate(load_queues()):
+        for issue in fetch_ready(queue["repo"]):
+            issue["order"] = order
+            issue["playbook"] = queue.get("default_playbook")
+            tasks.append(issue)
+    return sorted(tasks, key=lambda t: (t["priority"], t["number"], t["order"]))
+
+
+def parse_ref(ref):
+    match = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", ref)
+    if not match:
+        sys.exit(f"expected <owner>/<repo>#<number>, got: {ref}")
+    return match.group(1), match.group(2)
+
+
+def fmt(task):
+    type_str = f" type:{task['type']}" if task["type"] else ""
+    return f"{task['repo']}#{task['number']}{type_str} p{task['priority']:g} — {task['title']}"
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in {"-h", "--help"}:
+        sys.exit(__doc__.strip())
+    cmd = argv[0]
+
+    if cmd == "list":
+        tasks = ranked()
+        print("\n".join(fmt(t) for t in tasks) if tasks else "queue empty")
+    elif cmd == "next":
+        tasks = ranked()
+        if not tasks:
+            print("queue empty")
+        else:
+            task = tasks[0]
+            print(fmt(task))
+            print(f"playbook: {task['type'] or task['playbook']}")
+    elif cmd in {"claim", "release", "done"}:
+        if len(argv) < 2:
+            sys.exit(f"usage: bin/queue {cmd} <owner>/<repo>#<number>")
+        repo, num = parse_ref(argv[1])
+        if cmd == "claim":
+            gh(["issue", "edit", num, "--repo", repo, "--add-label", "agent-running"])
+            gh(["issue", "comment", num, "--repo", repo, "--body", "Claimed by harness."])
+            print(f"claimed {repo}#{num}")
+        elif cmd == "release":
+            gh(["issue", "edit", num, "--repo", repo, "--remove-label", "agent-running"])
+            print(f"released {repo}#{num}")
+        else:
+            body = None
+            if "-m" in argv:
+                body = argv[argv.index("-m") + 1]
+            if not body:
+                sys.exit("done requires -m \"evidence summary\"")
+            gh(["issue", "comment", num, "--repo", repo, "--body", body])
+            gh(["issue", "edit", num, "--repo", repo, "--remove-label", "agent-running"], check=False)
+            gh(["issue", "close", num, "--repo", repo])
+            print(f"closed {repo}#{num}")
+    else:
+        sys.exit(f"unknown command: {cmd}\n\n{__doc__.strip()}")
+
+
+if __name__ == "__main__":
+    main()

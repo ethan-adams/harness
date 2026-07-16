@@ -1,0 +1,26 @@
+---
+name: next
+description: Claim and run the next task from the registered queues (or a specific one given as <owner>/<repo>#<number>), following the matching wiki playbook end to end.
+---
+
+# /next — claim and run one task
+
+Input: `$ARGUMENTS` — empty (take the queue head) or a specific `<owner>/<repo>#<number>`.
+
+Follow the root `CLAUDE.md` contract; the user is not in the loop.
+
+1. **Pick.** `bin/queue next` (or use the given ref). Queue empty → say so and stop.
+2. **Claim.** `bin/queue claim <ref>`.
+3. **Playbook.** Map the `type:` label to its playbook page in `~/dev/wiki/playbooks/`
+   (`code`→ship-code, `research`→ingest-source, `ops`→ops-run, `content`→content-batch;
+   no label → the queue's `default_playbook` in `queue.toml`). Read the playbook AND
+   `~/dev/wiki/index.md` + the relevant project page before acting.
+4. **Execute** the playbook's steps, including its verification bar. Scale agent
+   fan-out to the task.
+5. **Deliver + log.** Per playbook. Always: append `~/dev/wiki/log.md`, commit wiki
+   changes, `bin/queue done <ref> -m "<evidence>"`.
+6. **Trip-wire.** If the task hits a stop-and-ask boundary: label it `decision-needed`
+   (`gh issue edit ... --add-label decision-needed`), `bin/queue release <ref>`, record
+   what decision is needed in the issue, and report — do not guess.
+
+End by reporting evidence in the playbook's evidence format.

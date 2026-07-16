@@ -1,0 +1,50 @@
+# harness — Session Contract
+
+Generalized agent harness for all of Ethan's work: code shipping, research/knowledge,
+personal ops, content pipelines. `VISION.md` is durable steering; `PLAN.md` is the
+build plan. The paired knowledge corpus is `~/dev/wiki` (repo `ethan-adams/wiki`) —
+**read its `index.md` before doing substantive work, write results back per its
+`CLAUDE.md` schema.**
+
+## Steering model
+
+Ethan gives prompts and architectural direction; Claude owns execution end to end. Two
+modes: co-pilot (fast small ships, micro-corrections) and autonomous (drain a planned
+batch, report evidence at the end). Proceed without approval for implementation choices,
+verification, commits, and pushes within a claimed task's scope.
+
+Stop and ask only for: paid services or credentials; public/private exposure changes;
+destructive/irreversible operations; new durable personal facts; product-identity
+decisions in a target repo; ambiguity that materially changes the outcome. When stopped
+in autonomous mode, label the issue `decision-needed` and move to the next task.
+
+## Task lifecycle (every task type)
+
+claim → load playbook from the wiki → execute → verify (playbook-defined) → deliver →
+log (wiki `log.md` + close issue) → evidence to Ethan.
+
+- Queues: `queue.toml` lists the registered repos. Labels: `agent-ready` (queued),
+  `agent-running` (claimed), `decision-needed`, `blocked`; priority
+  `priority:critical|high|medium|low`, ties → lowest issue number.
+- `bin/queue` is the CLI: `list`, `next`, `claim`, `done`, `release`.
+- Task type → playbook: `type:code` → wiki [[ship-code]] (target repo's own CLAUDE.md
+  wins on specifics), `type:research` → [[ingest-source]], `type:ops` → [[ops-run]],
+  `type:content` → [[content-batch]].
+- Skills: `/next` (claim & run one task), `/batch [n]` (drain up to n), `/ingest <src>`,
+  `/wiki-lint`.
+- Review gate for code work: `.claude/workflows/review-gate.js` (dimensions via args).
+
+## Commit contract
+
+Applies to this repo and the wiki repo (target repos keep their own contracts):
+stage explicitly (never `git add -A`); one coherent commit per task; conventional
+prefix; trailer `Harness-Managed: true`; pull --rebase before push.
+
+## Constraints (durable)
+
+- Zero monthly cost: git + markdown + `gh` + local compute only.
+- Wiki repo is private and may hold private material; never copy from it into public
+  repos, issue bodies on public repos, or deployed surfaces.
+- Code is ground truth over docs; wiki pages that disagree with code get corrected.
+- Evidence over claims: reports state what was actually run and observed; failures and
+  skips are reported plainly.
