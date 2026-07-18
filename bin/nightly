@@ -22,6 +22,9 @@ LOG_DIR="$HARNESS_DIR/logs"
 mkdir -p "$LOG_DIR"
 STAMP="$(date +%Y-%m-%d)"
 
+# Deliberately no --model override: the unattended orchestrator has no human backstop,
+# so it stays on the session's top model; delegated agents tier down to opus/sonnet
+# per CLAUDE.md model tiering (decided with Ethan 2026-07-18).
 CMD=(claude -p "/batch 5" --permission-mode acceptEdits)
 
 if [[ "${1:-}" == "--dry-run" ]]; then
