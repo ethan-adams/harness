@@ -10,7 +10,8 @@ Input: `$ARGUMENTS` — optional scope (a directory or topic); default: whole wi
 1. **Structure pass** (mechanical, do it yourself): every page reachable from
    `index.md`; every `[[link]]` resolves; `log.md` entries parse; no page duplicates
    another's subject.
-2. **Truth pass** (fan out read-only agents): for each `projects/` page in scope,
+2. **Truth pass** (fan out read-only agents — opus for code-vs-wiki drift
+   verification, sonnet for citation spot-checks): for each `projects/` page in scope,
    verify its claims against the actual repo (code > docs — this is the drift rule made
    mechanical). For `topics/` pages, spot-check citations exist and support the claim.
 3. **Fix** what's unambiguous (broken links, stale status, superseded claims — note the

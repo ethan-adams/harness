@@ -16,7 +16,9 @@ Follow the root `CLAUDE.md` contract; the user is not in the loop.
    no label → the queue's `default_playbook` in `queue.toml`). Read the playbook AND
    `~/dev/wiki/index.md` + the relevant project page before acting.
 4. **Execute** the playbook's steps, including its verification bar. Scale agent
-   fan-out to the task.
+   fan-out to the task, delegating per the root `CLAUDE.md` model tiering: sonnet for
+   mechanical fan-out, opus for substantive work; the session model orchestrates,
+   reviews, and decides.
 5. **Deliver + log.** Per playbook. Always: append `~/dev/wiki/log.md`, commit wiki
    changes, `bin/queue done <ref> -m "<evidence>"`.
 6. **Trip-wire.** If the task hits a stop-and-ask boundary: label it `decision-needed`

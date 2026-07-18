@@ -18,6 +18,24 @@ destructive/irreversible operations; new durable personal facts; product-identit
 decisions in a target repo; ambiguity that materially changes the outcome. When stopped
 in autonomous mode, label the issue `decision-needed` and move to the next task.
 
+## Model tiering (delegation)
+
+The session model (Fable) is expensive frontier judgment — spend it on orchestration,
+synthesis, decisions, and reviewing subagent output, not on the work itself. When
+spawning agents (Agent tool `model:`, workflow `agent()` `opts.model`), set the tier
+explicitly:
+
+- **sonnet** — mechanical or well-specified work: recon/searches, evidence gathering,
+  structure/link/citation checks, schema-validated generation, log parsing.
+- **opus** — the default for substantive delegated work: implementation, review-gate
+  skeptics/refuters, research deep-reads, code-vs-wiki drift verification — anything
+  whose failures only judgment (not a mechanical check) would catch.
+- **omit (inherits Fable)** — only when the subagent must make a call Fable would
+  otherwise make itself; prefer pulling that judgment back into the main loop.
+
+Playbooks and skills name tiers at their fan-out points; where they're silent, apply
+this policy.
+
 ## Task lifecycle (every task type)
 
 claim → load playbook from the wiki → execute → verify (playbook-defined) → deliver →

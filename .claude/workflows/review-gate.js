@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-gate',
   description: 'Generalized adversarial review gate: parallel skeptics per dimension, every finding refuted twice before it can block',
-  whenToUse: 'Called by playbooks before publishing. args: { base?: "origin/<default>", dimensions?: [{name, lens}], repoDir?: "/abs/path" }. Passes only when gatePassed is true.',
+  whenToUse: 'Called by playbooks before publishing. args: { base?: "origin/<default>", dimensions?: [{name, lens}], repoDir?: "/abs/path", model?: "opus" }. Passes only when gatePassed is true.',
   phases: [
     { title: 'Find', detail: 'one skeptic per review dimension' },
     { title: 'Verify', detail: 'two refuters per finding; unanimous survival required' },
@@ -19,6 +19,9 @@ if (!input.base) throw new Error('review-gate requires args.base (e.g. "origin/m
 if (!input.repoDir) throw new Error('review-gate requires args.repoDir (absolute path to the repo under review)')
 const base = input.base
 const repoDir = input.repoDir
+// Skeptics/refuters are substantive review work — opus per the root CLAUDE.md model
+// tiering, so the gate doesn't burn the session model on every finding.
+const model = input.model || 'opus'
 const where = `Work inside the repo at ${repoDir}. `
 
 const DEFAULT_DIMENSIONS = [
@@ -79,7 +82,7 @@ const results = await pipeline(
         `--porcelain). Report each defect with its exact file and line and a concrete failure ` +
         `scenario. Severity "blocker" = would ship a real bug, data/privacy leak, or broken ` +
         `check; otherwise "minor".`,
-      { label: `find:${dimension.name}`, phase: 'Find', schema: FINDINGS_SCHEMA },
+      { label: `find:${dimension.name}`, phase: 'Find', schema: FINDINGS_SCHEMA, model },
     ),
   (review, dimension) => {
     if (!review) {
@@ -99,7 +102,7 @@ const results = await pipeline(
                 `Refuter #${i}: your job is to kill this finding. Re-read the actual code, check whether ` +
                 `the claimed failure can really occur, and look for guards, callers, or tests that make it ` +
                 `impossible. Default to refuted=true when the evidence is ambiguous.`,
-              { label: `refute:${finding.file}:${finding.line}`, phase: 'Verify', schema: VERDICT_SCHEMA },
+              { label: `refute:${finding.file}:${finding.line}`, phase: 'Verify', schema: VERDICT_SCHEMA, model },
             ),
           ),
         ).then(verdicts => {

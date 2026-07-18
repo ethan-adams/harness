@@ -7,7 +7,8 @@ description: Evidence-based progress snapshot across the harness — what landed
 
 Input: `$ARGUMENTS` — optional scope (a project or loop name); default: everything.
 
-Gather live evidence (parallel, read-only), then report:
+Gather live evidence (parallel, read-only, `model: sonnet` — collection is mechanical),
+then report:
 
 1. **Landed:** new commits on each registered repo's default branch since the last
    pulse/batch report (`git log`), with CI + smoke status per push (`gh run list`).
