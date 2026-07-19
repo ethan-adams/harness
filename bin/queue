@@ -9,6 +9,7 @@ then lowest issue number, then queue order in queue.toml.
 
   bin/queue list                 all agent-ready issues across queues, priority order
   bin/queue next                 the single issue /next should claim (no side effects)
+  bin/queue health               per-queue starvation/stale-label report (no side effects)
   bin/queue claim <repo>#<num>   add agent-running + claim comment
   bin/queue release <repo>#<num> remove agent-running (put it back)
   bin/queue done <repo>#<num> -m "evidence"   comment + close + remove agent-running
@@ -24,7 +25,12 @@ ROOT = Path(__file__).resolve().parent.parent
 PRIORITY = {"priority:critical": 0, "priority:high": 1, "priority:medium": 2, "priority:low": 3}
 DEFAULT_PRIORITY = 2.5  # unlabeled sits between medium and low
 SKIP_LABELS = {"agent-running", "decision-needed", "blocked"}
-TYPE_PLAYBOOK = {"code": "ship-code", "research": "ingest-source", "ops": "ops-run", "content": "content-batch"}
+TYPE_PLAYBOOK = {"code": "ship-code", "research": "ingest-source", "ops": "ops-run", "content": "content-batch", "pipeline": "pipeline-run"}
+# health thresholds (days): blocked issues escalate; a queue with ready work but no
+# completions is starved; a queue with neither is idle (nothing routed in — still a flag).
+STALE_BLOCKED_DAYS = 3
+STARVED_DAYS = 4
+IDLE_DAYS = 7
 
 
 def load_queues():
@@ -70,6 +76,67 @@ def ranked():
     return sorted(tasks, key=lambda t: (t["priority"], t["number"], t["order"]))
 
 
+def health():
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+
+    def age_days(iso):
+        return (now - datetime.fromisoformat(iso.replace("Z", "+00:00"))).days
+
+    flags = []
+    for queue in load_queues():
+        repo = queue["repo"]
+        out = gh([
+            "issue", "list", "--repo", repo, "--state", "open",
+            "--json", "number,title,labels,updatedAt", "--limit", "100",
+        ])
+        open_issues = [
+            {**i, "label_names": {l["name"] for l in i["labels"]}}
+            for i in json.loads(out)
+        ]
+
+        def with_label(name):
+            return [i for i in open_issues if name in i["label_names"]]
+
+        ready = [i for i in with_label("agent-ready") if not (i["label_names"] & SKIP_LABELS)]
+        out = gh([
+            "issue", "list", "--repo", repo, "--state", "closed", "--label", "agent-ready",
+            "--json", "closedAt", "--limit", "20",
+        ])
+        closed = [c["closedAt"] for c in json.loads(out) if c.get("closedAt")]
+        done_age = age_days(max(closed)) if closed else None
+        done_str = f"last completed {done_age}d ago" if done_age is not None else "never completed a task"
+        print(f"{repo}: {len(ready)} ready, {done_str}")
+
+        for issue in with_label("blocked"):
+            age = age_days(issue["updatedAt"])
+            print(f"  blocked {age}d: #{issue['number']} {issue['title']}")
+            if age >= STALE_BLOCKED_DAYS:
+                flags.append(
+                    f"{repo}#{issue['number']} blocked {age}d — escalate to decision-needed with framed options"
+                )
+        for issue in with_label("decision-needed"):
+            print(f"  decision-needed {age_days(issue['updatedAt'])}d: #{issue['number']} {issue['title']}")
+        for issue in with_label("agent-running"):
+            age = age_days(issue["updatedAt"])
+            if age >= 1:
+                print(f"  agent-running {age}d (stuck claim?): #{issue['number']} {issue['title']}")
+
+        if ready and (done_age is None or done_age >= STARVED_DAYS):
+            flags.append(f"{repo} STARVED — {len(ready)} ready but {done_str}")
+        elif not ready and (done_age is None or done_age >= IDLE_DAYS):
+            flags.append(f"{repo} IDLE — nothing queued, {done_str}; route work in or retire the queue")
+
+    print()
+    if flags:
+        print("flags:")
+        for flag in flags:
+            print(f"  - {flag}")
+    else:
+        print("no flags")
+
+
 def parse_ref(ref):
     match = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", ref)
     if not match:
@@ -99,6 +166,8 @@ def main():
             task = tasks[0]
             print(fmt(task))
             print(f"playbook: {TYPE_PLAYBOOK.get(task['type'], task['playbook'])}")
+    elif cmd == "health":
+        health()
     elif cmd in {"claim", "release", "done"}:
         if len(argv) < 2:
             sys.exit(f"usage: bin/queue {cmd} <owner>/<repo>#<number>")

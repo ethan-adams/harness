@@ -47,7 +47,20 @@ log (wiki `log.md` + close issue) → evidence to Ethan.
 - `bin/queue` is the CLI: `list`, `next`, `claim`, `done`, `release`.
 - Task type → playbook: `type:code` → wiki [[ship-code]] (target repo's own CLAUDE.md
   wins on specifics), `type:research` → [[ingest-source]], `type:ops` → [[ops-run]],
-  `type:content` → [[content-batch]].
+  `type:content` → [[content-batch]], `type:pipeline` → [[pipeline-run]] (recurring
+  data pipelines whose value is accumulation, measured every run).
+- **New vision → loop contract first.** Before queueing work under a new vision (or
+  when an existing loop stalls), run wiki [[loop-contract]]: every milestone gets a
+  gate a script/test/count can decide; criteria only Ethan can judge become
+  `decision-needed` at contract time, not discovery time; adjectives are not gates.
+- **Blocked is a waiting state, never a parking state.** `bin/queue health` reports
+  per-queue starvation and stale labels; any `blocked` issue ≥3 days old gets
+  escalated to `decision-needed` with the options framed for Ethan (/batch does this
+  every run).
+- **Delta line.** Every task's wiki `log.md` entry ends with
+  `Delta: <what changed for this project's end user>` — "none — infra only" is a
+  legal answer and gets counted, not hidden. Meta-work (harness, docs, refactors)
+  supports milestones; it never is one.
 - Skills: `/next` (claim & run one task), `/batch [n]` (drain up to n), `/ingest <src>`,
   `/wiki-lint`.
 - Review gate for code work: `.claude/workflows/review-gate.js` (dimensions via args).

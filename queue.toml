@@ -4,7 +4,7 @@
 
 [[queues]]
 repo = "ethan-adams/harness"
-types = ["research", "ops", "content"]   # type:<x> label selects the playbook
+types = ["research", "ops", "content", "pipeline"]   # type:<x> label selects the playbook
 default_playbook = "ops-run"
 
 [[queues]]

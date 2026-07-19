@@ -14,8 +14,16 @@ Input: `$ARGUMENTS` — optional scope (a directory or topic); default: whole wi
    verification, sonnet for citation spot-checks): for each `projects/` page in scope,
    verify its claims against the actual repo (code > docs — this is the drift rule made
    mechanical). For `topics/` pages, spot-check citations exist and support the claim.
-3. **Fix** what's unambiguous (broken links, stale status, superseded claims — note the
+3. **Direction pass** (sonnet, mechanical): each active project has exactly **one**
+   live direction doc (its wiki loop-state/contract page or repo VISION.md — the
+   project page names which). Extra or contradicting roadmaps get marked superseded
+   with a pointer to the canonical one; genuinely conflicting direction gets flagged.
+4. **Gate audit** (opus): for each active loop contract, check every exit/milestone
+   gate against the [[loop-contract]] rule — a script, test, or count could decide
+   it. Flag subjective gates (adjectives, panel scores) and any gate whose blocking
+   task has sat `blocked` ≥3 days.
+5. **Fix** what's unambiguous (broken links, stale status, superseded claims — note the
    supersession). **Flag** judgment calls as a `decision-needed` issue in
    `ethan-adams/harness` instead of guessing.
-4. Append `log.md` (`## [date] lint | <scope>` + findings summary), commit
+6. Append `log.md` (`## [date] lint | <scope>` + findings summary), commit
    `lint: <scope>`, report findings fixed vs. flagged.
