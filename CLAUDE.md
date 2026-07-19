@@ -65,7 +65,10 @@ prefix; trailer `Harness-Managed: true`; pull --rebase before push.
   CI/smoke outcome, anything labeled `decision-needed`, a loop milestone. Never for
   routine mid-task progress. If the tool is unavailable (headless run), the written
   report is the fallback — never block on notification failure.
-- Zero monthly cost: git + markdown + `gh` + local compute only.
+- Zero *new* monthly cost: git + markdown + `gh` + local compute, plus Ethan's
+  existing Codex subscription (approved 2026-07-19; powers the review gate's
+  cross-model second opinion via `bin/codex-review`). No other paid services
+  without explicit prior justification to Ethan.
 - Wiki repo is private and may hold private material; never copy from it into public
   repos, issue bodies on public repos, or deployed surfaces.
 - Code is ground truth over docs; wiki pages that disagree with code get corrected.

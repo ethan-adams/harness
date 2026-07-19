@@ -1,0 +1,74 @@
+#!/bin/bash
+# Cross-model second opinion for review-gate.js: run OpenAI Codex non-interactively
+# over the same diff the Claude skeptics see (base...HEAD plus staged/untracked) and
+# print findings JSON matching the gate's FINDINGS_SCHEMA on stdout.
+#
+# Usage: bin/codex-review --repo <abs-path> --base <ref>
+#
+# Codex's own event stream goes to stderr; stdout carries only the findings JSON.
+# No timeout here — callers (the gate's relay agent) bound the run themselves.
+# Uses Ethan's existing Codex subscription (approved 2026-07-19); `codex login status`
+# must be logged in. Exits nonzero on any failure so callers can degrade gracefully.
+set -euo pipefail
+
+repo="" base=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) repo="$2"; shift 2 ;;
+    --base) base="$2"; shift 2 ;;
+    *) echo "unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$repo" ] && [ -n "$base" ] || { echo "usage: bin/codex-review --repo <abs-path> --base <ref>" >&2; exit 2; }
+
+schema="$(mktemp)" out="$(mktemp)"
+trap 'rm -f "$schema" "$out"' EXIT
+
+cat > "$schema" <<'JSON'
+{
+  "type": "object",
+  "required": ["findings"],
+  "additionalProperties": false,
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "severity", "summary", "failure_scenario"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "severity": { "type": "string", "enum": ["blocker", "minor"] },
+          "summary": { "type": "string" },
+          "failure_scenario": { "type": "string" }
+        }
+      }
+    }
+  }
+}
+JSON
+
+prompt="You are a read-only adversarial code reviewer giving an independent second \
+opinion. Never edit files; use read-only git commands and file reads only. Assume the \
+author is a rival company that did a kind of bad job; demand evidence from the code in \
+front of you. Style preferences and hypotheticals that depend on code not in this repo \
+do not count. Review the working diff against base ${base}: run \`git diff ${base}...HEAD\`, \
+plus staged and untracked files (\`git status --porcelain\`, then read anything new or \
+modified). Report each defect with its exact file and line and a concrete failure \
+scenario. Severity \"blocker\" = would ship a real bug, data/privacy leak, or broken \
+check; otherwise \"minor\". An empty findings list is valid — but ONLY if the git \
+commands themselves succeeded; if the base ref cannot be resolved or the diff fails, \
+report THAT as a blocker finding (file \"codex-review\", line 0)."
+
+codex exec \
+  --sandbox read-only \
+  -C "$repo" \
+  --ephemeral \
+  --color never \
+  --output-schema "$schema" \
+  -o "$out" \
+  "$prompt" >&2
+
+cat "$out"
+echo

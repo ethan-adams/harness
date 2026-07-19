@@ -1,7 +1,7 @@
 export const meta = {
   name: 'review-gate',
   description: 'Generalized adversarial review gate: parallel skeptics per dimension, every finding refuted twice before it can block',
-  whenToUse: 'Called by playbooks before publishing. args: { base?: "origin/<default>", dimensions?: [{name, lens}], repoDir?: "/abs/path", model?: "opus" }. Passes only when gatePassed is true.',
+  whenToUse: 'Called by playbooks before publishing. args: { base?: "origin/<default>", dimensions?: [{name, lens}], repoDir?: "/abs/path", model?: "opus", codex?: true }. Passes only when gatePassed is true. codex: false skips the cross-model Codex finder.',
   phases: [
     { title: 'Find', detail: 'one skeptic per review dimension' },
     { title: 'Verify', detail: 'two refuters per finding; unanimous survival required' },
@@ -30,6 +30,30 @@ const DEFAULT_DIMENSIONS = [
   { name: 'tests', lens: 'changed behavior with no regression check, or tests asserting implementation not behavior' },
 ]
 const dimensions = (input.dimensions && input.dimensions.length) ? input.dimensions : DEFAULT_DIMENSIONS
+
+// Cross-model second opinion (harness#5): OpenAI Codex reviews the same diff as an
+// extra finder; its findings face the same Claude refuters. Runs via a mechanical
+// relay agent shelling out to bin/codex-review (Ethan's existing Codex subscription).
+// Degrades instead of blocking: shipping must not hard-depend on OpenAI availability
+// or plan limits, so a codex failure is reported (codexDegraded) but never fails the
+// gate — unlike the Claude dimensions, which stay fail-closed.
+const CODEX_FINDER = {
+  name: 'codex-second-opinion',
+  lens: 'independent cross-model review (OpenAI Codex) of the full diff',
+  codex: true,
+}
+const finders = input.codex === false ? dimensions : [...dimensions, CODEX_FINDER]
+let codexDegraded = null
+
+const CODEX_RELAY =
+  'You are a mechanical relay; do not review any code yourself and never edit files. ' +
+  'Run exactly this command via Bash with the maximum timeout (600000): ' +
+  `~/dev/harness/bin/codex-review --repo ${repoDir} --base ${base} 2>/dev/null — its stdout ` +
+  'is a JSON object with a findings array; return those findings verbatim via structured ' +
+  'output. Codex runs 10–30 minutes: if the command outlives the timeout and moves to a ' +
+  'background task, wait and poll its output until it finishes — do not give up early. ' +
+  'Only if it genuinely fails (nonzero exit, codex CLI missing or logged out, unparseable ' +
+  'stdout) return findings: [] with codexError set to a one-line reason instead.'
 
 const SKEPTIC =
   'You are a read-only adversarial reviewer. Never edit files; use read-only git commands and ' +
@@ -61,6 +85,11 @@ const FINDINGS_SCHEMA = {
   },
 }
 
+const CODEX_RELAY_SCHEMA = {
+  ...FINDINGS_SCHEMA,
+  properties: { ...FINDINGS_SCHEMA.properties, codexError: { type: 'string' } },
+}
+
 const VERDICT_SCHEMA = {
   type: 'object',
   required: ['refuted', 'reason'],
@@ -73,20 +102,30 @@ const VERDICT_SCHEMA = {
 const failedDimensions = []
 
 const results = await pipeline(
-  dimensions,
+  finders,
   dimension =>
-    agent(
-      SKEPTIC +
-        `Your dimension: ${dimension.name} — ${dimension.lens}. Review the working diff against ` +
-        `base ${base} (git diff ${base}...HEAD, plus staged and untracked files — git status ` +
-        `--porcelain). Report each defect with its exact file and line and a concrete failure ` +
-        `scenario. Severity "blocker" = would ship a real bug, data/privacy leak, or broken ` +
-        `check; otherwise "minor".`,
-      { label: `find:${dimension.name}`, phase: 'Find', schema: FINDINGS_SCHEMA, model },
-    ),
+    dimension.codex
+      ? agent(CODEX_RELAY, { label: 'find:codex', phase: 'Find', schema: CODEX_RELAY_SCHEMA, model: 'sonnet' })
+      : agent(
+          SKEPTIC +
+            `Your dimension: ${dimension.name} — ${dimension.lens}. Review the working diff against ` +
+            `base ${base} (git diff ${base}...HEAD, plus staged and untracked files — git status ` +
+            `--porcelain). Report each defect with its exact file and line and a concrete failure ` +
+            `scenario. Severity "blocker" = would ship a real bug, data/privacy leak, or broken ` +
+            `check; otherwise "minor".`,
+          { label: `find:${dimension.name}`, phase: 'Find', schema: FINDINGS_SCHEMA, model },
+        ),
   (review, dimension) => {
     if (!review) {
+      if (dimension.codex) {
+        codexDegraded = 'codex relay agent errored'
+        return []
+      }
       failedDimensions.push(dimension.name)
+      return []
+    }
+    if (dimension.codex && review.codexError) {
+      codexDegraded = review.codexError
       return []
     }
     return parallel(
@@ -122,8 +161,11 @@ const results = await pipeline(
 // skips stage 2, bypassing the failedDimensions handler there. Derive failures from
 // the result slots too: every dimension must have produced a real result array.
 results.forEach((r, i) => {
-  if (!Array.isArray(r) && !failedDimensions.includes(dimensions[i].name)) {
-    failedDimensions.push(dimensions[i].name)
+  if (Array.isArray(r)) return
+  if (finders[i].codex) {
+    codexDegraded = codexDegraded || 'codex relay agent errored'
+  } else if (!failedDimensions.includes(finders[i].name)) {
+    failedDimensions.push(finders[i].name)
   }
 })
 
@@ -134,7 +176,8 @@ const gatePassed = blockers.length === 0 && failedDimensions.length === 0
 
 log(
   `${blockers.length} blocker(s), ${minors.length} minor finding(s) survived adversarial verification` +
-    (failedDimensions.length ? `; FAILED dimensions (gate does not pass): ${failedDimensions.join(', ')}` : ''),
+    (failedDimensions.length ? `; FAILED dimensions (gate does not pass): ${failedDimensions.join(', ')}` : '') +
+    (codexDegraded ? `; codex second opinion DEGRADED (non-blocking): ${codexDegraded}` : ''),
 )
 
-return { gatePassed, blockers, minors, failedDimensions }
+return { gatePassed, blockers, minors, failedDimensions, codexDegraded }
