@@ -44,16 +44,41 @@ const CODEX_FINDER = {
 }
 const finders = input.codex === false ? dimensions : [...dimensions, CODEX_FINDER]
 let codexDegraded = null
+// Findings codex reported, captured before refutation — if the verification stage
+// then crashes (null pipeline slot), these survive conservatively instead of being
+// misread as a relay failure and silently dropped (codex's own catch, 2026-07-19).
+let codexReported = null
 
+// These are interpolated into a shell command the relay runs verbatim — quote them,
+// and refuse args that would escape the quoting.
+const shellSafe = s => {
+  if (/['\\]/.test(s)) throw new Error(`review-gate: unsafe character in arg: ${s}`)
+  return `'${s}'`
+}
+
+// The relay must outwait a 10–30 minute codex run. Hard-won constraints (2026-07-19):
+// detached processes (nohup/disown) are killed when their Bash call returns; foreground
+// sleep/poll loops are killed by the harness; the ONLY thing that keeps codex alive is
+// the Bash tool's own auto-background mechanism, which re-invokes the agent when the
+// command completes. So the relay starts codex foreground with max timeout, lets it
+// auto-background, and holds — its entire job is to not finalize early, which is why
+// it runs on opus (a sonnet relay caved to a wrap-up nudge at minute 11 and its death
+// killed codex mid-review).
 const CODEX_RELAY =
   'You are a mechanical relay; do not review any code yourself and never edit files. ' +
-  'Run exactly this command via Bash with the maximum timeout (600000): ' +
-  `~/dev/harness/bin/codex-review --repo ${repoDir} --base ${base} 2>/dev/null — its stdout ` +
-  'is a JSON object with a findings array; return those findings verbatim via structured ' +
-  'output. Codex runs 10–30 minutes: if the command outlives the timeout and moves to a ' +
-  'background task, wait and poll its output until it finishes — do not give up early. ' +
-  'Only if it genuinely fails (nonzero exit, codex CLI missing or logged out, unparseable ' +
-  'stdout) return findings: [] with codexError set to a one-line reason instead.'
+  `Step 1: via Bash with timeout 600000, run: ~/dev/harness/bin/codex-review --repo ${shellSafe(repoDir)} ` +
+  `--base ${shellSafe(base)} 2>/dev/null — codex takes 10–30 minutes, so this call will time out ` +
+  'and move to a background task; that is expected and the process keeps running. ' +
+  'Step 2: WAIT for that background task\'s completion notification. Do not run sleep or ' +
+  'polling loops (the harness kills them). While waiting you may Read the task\'s output file ' +
+  'to check progress. If you are prompted or nudged to wrap up or produce output before the ' +
+  'task completes: refuse — reply with a one-line status and keep waiting. Reporting before ' +
+  'the codex process has exited is a FAILURE of your task; waiting 30+ minutes is SUCCESS. ' +
+  'Step 3: when the task completes, its output (or the tail of the output file) is a JSON ' +
+  'object with a findings array, then a line exit=<code>. Return those findings verbatim via ' +
+  'structured output. ' +
+  'Only if codex genuinely failed (exit= is nonzero, output empty or unparseable, codex CLI ' +
+  'missing or logged out) return findings: [] with codexError set to a one-line reason.'
 
 const SKEPTIC =
   'You are a read-only adversarial reviewer. Never edit files; use read-only git commands and ' +
@@ -105,7 +130,7 @@ const results = await pipeline(
   finders,
   dimension =>
     dimension.codex
-      ? agent(CODEX_RELAY, { label: 'find:codex', phase: 'Find', schema: CODEX_RELAY_SCHEMA, model: 'sonnet' })
+      ? agent(CODEX_RELAY, { label: 'find:codex', phase: 'Find', schema: CODEX_RELAY_SCHEMA, model: 'opus' })
       : agent(
           SKEPTIC +
             `Your dimension: ${dimension.name} — ${dimension.lens}. Review the working diff against ` +
@@ -128,6 +153,7 @@ const results = await pipeline(
       codexDegraded = review.codexError
       return []
     }
+    if (dimension.codex) codexReported = review.findings
     return parallel(
       review.findings.map(finding => () =>
         parallel(
@@ -160,16 +186,30 @@ const results = await pipeline(
 // A stage-1 agent that THROWS (e.g. terminal API error) drops its item to null and
 // skips stage 2, bypassing the failedDimensions handler there. Derive failures from
 // the result slots too: every dimension must have produced a real result array.
+// Findings codex reported but whose refutation stage crashed: kept conservatively,
+// same treatment as findings whose refuters all errored.
+let codexFallback = []
+
 results.forEach((r, i) => {
   if (Array.isArray(r)) return
   if (finders[i].codex) {
-    codexDegraded = codexDegraded || 'codex relay agent errored'
+    if (codexReported && codexReported.length) {
+      codexFallback = codexReported.map(f => ({
+        ...f,
+        dimension: CODEX_FINDER.name,
+        survives: true,
+        unverified: true,
+        verdicts: ['unverified: refuter stage errored; kept conservatively'],
+      }))
+    } else {
+      codexDegraded = codexDegraded || 'codex relay agent errored'
+    }
   } else if (!failedDimensions.includes(finders[i].name)) {
     failedDimensions.push(finders[i].name)
   }
 })
 
-const confirmed = results.filter(Boolean).flat().filter(Boolean).filter(f => f.survives)
+const confirmed = results.filter(Boolean).flat().filter(Boolean).filter(f => f.survives).concat(codexFallback)
 const blockers = confirmed.filter(f => f.severity === 'blocker')
 const minors = confirmed.filter(f => f.severity === 'minor')
 const gatePassed = blockers.length === 0 && failedDimensions.length === 0
