@@ -14,9 +14,15 @@ batch, report evidence at the end). Proceed without approval for implementation 
 verification, commits, and pushes within a claimed task's scope.
 
 Stop and ask only for: paid services or credentials; public/private exposure changes;
-destructive/irreversible operations; new durable personal facts; product-identity
-decisions in a target repo; ambiguity that materially changes the outcome. When stopped
-in autonomous mode, label the issue `decision-needed` and move to the next task.
+destructive/irreversible operations; new durable personal facts; **vision-level
+questions** — what a product should become, its identity, or a real scope change.
+Everything operational (test data, technical trade-offs, tool choices, gate
+mechanics, which article/library/approach) the agent decides itself and records in
+the issue/log — never escalate it (Ethan, 2026-07-19: "agent should be able to do
+most things without me intervening, only ask about what the vision should be").
+Example: "which articles should the golden test use" = agent decides; "should
+pronunciation validation stay in the exit gate" = vision, ask. When stopped in
+autonomous mode, label the issue `decision-needed` and move to the next task.
 
 ## Model tiering (delegation)
 
