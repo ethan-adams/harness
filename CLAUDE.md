@@ -93,3 +93,8 @@ prefix; trailer `Harness-Managed: true`; pull --rebase before push.
 - Code is ground truth over docs; wiki pages that disagree with code get corrected.
 - Evidence over claims: reports state what was actually run and observed; failures and
   skips are reported plainly.
+- **Resource ceiling (Ethan's Mac, 2026-07-19 — parallel agents crashed it at ~25GB):**
+  run at most ONE ship/build agent at a time while Ethan is using the machine; never
+  two review gates concurrently. A gate's own fan-out counts as that one agent. The
+  nightly batch is sequential by design and unaffected. Queue the rest; wall-clock is
+  cheaper than his Mac.
