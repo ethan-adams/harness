@@ -26,7 +26,7 @@ autonomous mode, label the issue `decision-needed` and move to the next task.
 
 ## Model tiering (delegation)
 
-The session model (Fable) is expensive frontier judgment — spend it on orchestration,
+The session model (Fable, i.e. Claude Fable 5) is expensive frontier judgment — spend it on orchestration,
 synthesis, decisions, and reviewing subagent output, not on the work itself. When
 spawning agents (Agent tool `model:`, workflow `agent()` `opts.model`), set the tier
 explicitly:

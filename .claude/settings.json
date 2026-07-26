@@ -1,8 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(~/dev/harness/bin/codex-review:*)",
-      "Bash(/Users/ethanadams/dev/harness/bin/codex-review:*)"
+      "Bash(~/dev/harness/bin/codex-review:*)"
     ]
   }
 }

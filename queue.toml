@@ -9,7 +9,7 @@ default_playbook = "ops-run"
 
 [[queues]]
 repo = "ethan-adams/ethanadams.dev"
-types = ["code"]
+types = ["code", "pipeline"]
 default_playbook = "ship-code"
 note = "repo has its own /ship contract; playbook defers to repo CLAUDE.md"
 
