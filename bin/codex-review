@@ -6,7 +6,7 @@
 # Usage: bin/codex-review --repo <abs-path> --base <ref>
 #
 # Codex's own event stream goes to stderr; stdout carries only the findings JSON.
-# No timeout here — callers (the gate's relay agent) bound the run themselves.
+# No timeout here: callers (the gate's relay agent) bound the run themselves.
 # Uses Ethan's existing Codex subscription (approved 2026-07-19); `codex login status`
 # must be logged in. Exits nonzero on any failure so callers can degrade gracefully.
 set -euo pipefail
@@ -19,7 +19,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
-[ -n "$repo" ] && [ -n "$base" ] || { echo "usage: bin/codex-review --repo <abs-path> --base <ref>" >&2; exit 2; }
+if [ -z "$repo" ] || [ -z "$base" ]; then
+  echo "usage: bin/codex-review --repo <abs-path> --base <ref>" >&2
+  exit 2
+fi
 
 schema="$(mktemp)" out="$(mktemp)"
 trap 'rm -f "$schema" "$out"' EXIT
@@ -57,7 +60,7 @@ do not count. Review the working diff against base ${base}: run \`git diff ${bas
 plus staged and untracked files (\`git status --porcelain\`, then read anything new or \
 modified). Report each defect with its exact file and line and a concrete failure \
 scenario. Severity \"blocker\" = would ship a real bug, data/privacy leak, or broken \
-check; otherwise \"minor\". An empty findings list is valid — but ONLY if the git \
+check; otherwise \"minor\". An empty findings list is valid, but ONLY if the git \
 commands themselves succeeded; if the base ref cannot be resolved or the diff fails, \
 report THAT as a blocker finding (file \"codex-review\", line 0)."
 
