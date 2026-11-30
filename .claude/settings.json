@@ -2,6 +2,28 @@
   "permissions": {
     "allow": [
       "Bash(~/dev/harness/bin/codex-review:*)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(gh repo create:*)",
+      "Bash(gh repo delete:*)",
+      "Bash(gh repo edit:*)",
+      "Bash(gh secret:*)",
+      "Bash(gh auth token:*)",
+      "Bash(gh auth status --show-token:*)",
+      "Bash(gh auth status -t:*)",
+      "Bash(printenv:*)",
+      "Bash(env)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.codex/**)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Edit(**/.claude/settings.json)",
+      "Edit(**/.claude/settings.local.json)"
     ]
   }
 }
