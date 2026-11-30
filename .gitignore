@@ -1,2 +1,6 @@
+# Run output: nightly logs and local fallback batch reports can name private repos.
 logs/
+ops/
+.claude/settings.local.json
+__pycache__/
 .DS_Store

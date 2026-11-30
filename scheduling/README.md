@@ -1,20 +1,25 @@
-# Scheduling — nightly autonomous batch
+# Scheduling: nightly autonomous batch
 
-`bin/nightly` runs `claude -p "/batch 5"` in this repo and logs to `logs/`.
-Verify prerequisites anytime with `bin/nightly --dry-run`.
+`bin/nightly` runs `claude -p "/batch 5"` in this repo and appends the output to
+`logs/<date>.log`. Check prerequisites any time with `bin/nightly --dry-run`.
 
-## Enable (one command, Ethan's call)
+## Enable (opt in)
+
+The plist is a template. Fill in your paths and load it from the repo root:
 
 ```sh
-cp scheduling/com.ethanadams.harness.nightly.plist ~/Library/LaunchAgents/ \
+sed -e "s|__HARNESS_DIR__|$PWD|g" -e "s|__HOME__|$HOME|g" \
+  scheduling/com.ethanadams.harness.nightly.plist \
+  > ~/Library/LaunchAgents/com.ethanadams.harness.nightly.plist \
   && launchctl load ~/Library/LaunchAgents/com.ethanadams.harness.nightly.plist
 ```
 
 Disable: `launchctl unload ~/Library/LaunchAgents/com.ethanadams.harness.nightly.plist`.
-Runs at 02:30 daily (edit `StartCalendarInterval` to change). Mac must be awake —
-either let `caffeinate`/Amphetamine handle it or add a `pmset` wake schedule.
 
-**Deliberately not auto-enabled.** Unattended runs execute with `acceptEdits` and an
-allowlist in `.claude/settings.json`; Ethan should bless that permission surface once
-before turning it on. Alternative mechanism (fallback per PLAN.md): Claude Code
-scheduled cloud agents via `/schedule` — revisit if launchd proves flaky.
+It runs at 02:30 daily (edit `StartCalendarInterval` to change). The Mac must be
+awake at that time, so use `caffeinate` or a `pmset` wake schedule.
+
+**Not enabled by default.** Unattended runs use `--permission-mode acceptEdits` plus
+the allowlist in `.claude/settings.json`. Review that permission surface once before
+turning the job on. The fallback mechanism is a Claude Code scheduled cloud agent
+(`/schedule`) if launchd proves flaky.

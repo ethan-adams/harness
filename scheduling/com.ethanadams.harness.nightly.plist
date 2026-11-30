@@ -6,7 +6,7 @@
   <string>com.ethanadams.harness.nightly</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/ethanadams/dev/harness/bin/nightly</string>
+    <string>__HARNESS_DIR__/bin/nightly</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict>
@@ -16,13 +16,13 @@
     <integer>30</integer>
   </dict>
   <key>StandardOutPath</key>
-  <string>/Users/ethanadams/dev/harness/logs/launchd.out.log</string>
+  <string>__HARNESS_DIR__/logs/launchd.out.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/ethanadams/dev/harness/logs/launchd.err.log</string>
+  <string>__HARNESS_DIR__/logs/launchd.err.log</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>/Users/ethanadams/.local/bin:/Users/ethanadams/.rd/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <string>__HOME__/.local/bin:__HOME__/.rd/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
 </dict>
 </plist>
