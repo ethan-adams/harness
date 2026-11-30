@@ -1,22 +1,152 @@
 # harness
 
-Generalized agent harness for Ethan's work: code shipping across repos,
-research/knowledge, personal ops, and content pipelines. Pairs with a private
-knowledge repo (`~/dev/wiki`, following Karpathy's LLM-wiki pattern) — the wiki is
-the brain, this repo is the hands.
+A small harness that lets Claude Code agents pull tasks from GitHub Issues across
+several repos, do each one by a written procedure, and pass an adversarial code review
+before the work counts as done.
 
-**Note for visitors:** the wiki repo is private — it holds the playbooks the skills
-load and the queue registry the docs reference, so this repo on its own is a
-reference implementation, not a turnkey tool. To run it yourself, point the wiki
-paths and `queue.toml` at your own repos. `bin/queue` is stdlib-only Python run via
-[`uv`](https://github.com/astral-sh/uv).
+It is personal tooling for my own repos, published as a reference. It is not a
+product and not a turnkey install (see [Running it](#running-it)).
 
-- `VISION.md` — durable direction and decisions. `PLAN.md` — phased build plan.
-- `CLAUDE.md` — the session contract agents follow.
-- `queue.toml` + `bin/queue` — cross-repo GitHub-Issues task queue.
-- `.claude/skills/` — `/next`, `/batch`, `/ingest`, `/wiki-lint`.
-- `.claude/workflows/review-gate.js` — adversarial review gate for code tasks.
-- `scheduling/` — opt-in launchd job for unattended nightly batch runs (still being
-  hardened; `/batch` also runs interactively).
+## Why it exists
 
-Task lifecycle: claim → load wiki playbook → execute → verify → deliver → log → evidence.
+Agents are nondeterministic. The steps around them do not have to be. So the harness
+splits the work:
+
+- **Plain code decides the mechanics.** Which task runs next, how it is claimed,
+  what "done" requires, and whether a review passes are all decided by code that has
+  tests.
+- **The agent does the judgment.** Reading the task, writing the change, and
+  reviewing a diff are model work, and the model's output has to survive a check
+  before anyone acts on it.
+
+The review gate is the clearest case. Several agents look for bugs, other agents try
+to knock each finding down, and a fixed rule in code turns their answers into pass or
+fail. That rule fails closed: a reviewer that crashes fails the gate instead of
+quietly passing it.
+
+## How a task flows
+
+1. **Queue.** A GitHub issue labeled `agent-ready` in any repo listed in
+   [`queue.toml`](queue.toml). Optional labels: `type:code|research|ops|content|pipeline`
+   picks the procedure, `priority:critical|high|medium|low` sets the order.
+2. **Pick and claim.** [`bin/queue`](bin/queue) ranks open issues across all repos by
+   priority, then lowest issue number, then repo order in `queue.toml`. It skips
+   issues labeled `agent-running`, `blocked`, or `decision-needed`. `claim` adds
+   `agent-running` so a second run will not take the same task.
+3. **Do the work.** The [`/next`](.claude/skills/next/SKILL.md) skill maps the
+   `type:` label to a playbook (for example `type:code` uses `ship-code`) and follows
+   it. Playbooks are step by step procedures with their own verification bar.
+4. **Review gate.** Code changes go through
+   [`review-gate.js`](.claude/workflows/review-gate.js) (details below).
+5. **Close with evidence.** `bin/queue done <repo>#<n> -m "<evidence>"` comments the
+   evidence, removes `agent-running`, and closes the issue. It refuses to close
+   without `-m`.
+
+If a task needs a call only a human can make, the agent labels it `decision-needed`,
+releases it, and moves on. [`/batch`](.claude/skills/batch/SKILL.md) runs this loop
+for up to N tasks and writes one report. [`bin/nightly`](bin/nightly) runs `/batch`
+unattended from launchd (opt in, see [`scheduling/`](scheduling/README.md)).
+
+`bin/queue health` reports per repo: ready tasks, days since the last completed task,
+`blocked` issues untouched for 3 days (to escalate), and queues that are starved (work
+ready, nothing finished in 4 days) or idle (nothing ready, nothing finished in 7 days).
+
+## The review gate
+
+[`review-gate.js`](.claude/workflows/review-gate.js) is a Claude Code workflow script.
+Given a repo path and a base ref, it runs two phases:
+
+1. **Find.** One skeptic agent per review dimension reads the diff against the base
+   (default dimensions: correctness, scope, tests; callers can pass their own). An
+   optional second opinion from OpenAI Codex ([`bin/codex-review`](bin/codex-review))
+   reviews the same diff.
+2. **Verify.** Every finding goes to two refuter agents told to kill it. A finding
+   survives only if neither refutes it.
+
+Pass rule, in code:
+
+| Situation | Result |
+| --- | --- |
+| A `blocker` finding survives both refuters | gate fails |
+| A `minor` finding survives | reported, does not block |
+| A skeptic crashes or returns nothing | gate fails (fail closed) |
+| Both refuters for a finding crash | finding is kept as unverified |
+| Codex is missing, logged out, or crashes | reported as degraded, does not block |
+| `base` or `repoDir` not given | throws; there is no default branch to guess |
+
+Codex is deliberately the one fail open part, so shipping never depends on a second
+vendor being up. Its findings still face the same refuters.
+
+Several of these rules came from real failures recorded in the commit history. The
+gate used to default to `origin/master` and pass vacuously on repos whose
+branch is `main`; a skeptic that threw an API error used to drop out silently and let
+the gate pass; and refuters used to judge findings without the dimension's lens.
+
+## Running it
+
+Requirements: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), the
+[`gh`](https://cli.github.com/) CLI (logged in), [`uv`](https://github.com/astral-sh/uv)
+for `bin/queue` (stdlib only Python), and optionally the Codex CLI.
+
+```sh
+bin/queue list                       # ready tasks across all queues, in order
+bin/queue next                       # the task /next would take, and its playbook
+bin/queue health                     # starvation and stale label report
+bin/queue claim owner/repo#12        # mark claimed
+bin/queue done owner/repo#12 -m "evidence"
+```
+
+Inside a Claude Code session in this repo: `/next`, `/batch 3`, `/pulse` (status from
+live git and GitHub data), `/ingest <url>`, `/wiki-lint`.
+
+**The playbooks are not in this repo.** They live in a separate private notes repo at
+`~/dev/wiki` (`playbooks/ship-code.md`, `ingest-source.md`, `ops-run.md`,
+`content-batch.md`, `pipeline-run.md`, plus `index.md` and `log.md`). To run the
+harness yourself, write your own playbooks at those paths and point `queue.toml` at
+your repos.
+
+## Tests
+
+```sh
+make check
+```
+
+CI runs the same target on every push and pull request. It covers:
+
+- `bin/queue`: ranking, label filtering, claim and close calls, the evidence
+  requirement, and health flags, run against a fake `gh` (no network).
+- `review-gate.js`: the pass rule above, run with scripted stub agents (no model
+  calls).
+- Shell and plist syntax: `shellcheck` on `bin/codex-review`, `zsh -n` on
+  `bin/nightly`.
+
+The tests check the deterministic parts. They do not measure how good the agents'
+reviews are, and the skills are instructions to the agent, not enforced code.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `bin/queue` | Cross repo task queue CLI over GitHub Issues |
+| `bin/codex-review` | Codex second opinion, prints findings JSON for the gate |
+| `bin/nightly` | Unattended `/batch` run with a prerequisite check |
+| `.claude/workflows/review-gate.js` | Adversarial review gate |
+| `.claude/skills/` | `/next`, `/batch`, `/pulse`, `/ingest`, `/wiki-lint` |
+| `queue.toml` | Registered repos and their default playbooks |
+| `CLAUDE.md` | The contract agents follow in this repo |
+| `VISION.md`, `PLAN.md` | Original direction and build plan |
+| `scheduling/` | Opt in launchd job for the nightly run |
+| `tests/` | Tests for the queue and the gate's pass rule |
+
+## Out of scope
+
+- No UI, no server, nothing deployed. It runs on one Mac.
+- No sandbox of its own beyond Claude Code's permission modes. Unattended runs use
+  `acceptEdits` and the allowlist in `.claude/settings.json`.
+- No embeddings or retrieval. Agents find context by reading the notes repo's index.
+- It does not replace each repo's own `CLAUDE.md`. A target repo's rules win on
+  specifics.
+
+## License
+
+MIT
