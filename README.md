@@ -27,7 +27,8 @@ quietly passing it.
 ## How a task flows
 
 1. **Queue.** A GitHub issue labeled `agent-ready` in any repo listed in
-   [`queue.toml`](queue.toml). Optional labels: `type:code|research|ops|content|pipeline`
+   [`queue.toml`](queue.toml), opened by a trusted author (see
+   [Trust model](#trust-model)). Optional labels: `type:code|research|ops|content|pipeline`
    picks the procedure, `priority:critical|high|medium|low` sets the order.
 2. **Pick and claim.** [`bin/queue`](bin/queue) ranks open issues across all repos by
    priority, then lowest issue number, then repo order in `queue.toml`. It skips
@@ -82,6 +83,56 @@ gate used to default to `origin/master` and pass vacuously on repos whose
 branch is `main`; a skeptic that threw an API error used to drop out silently and let
 the gate pass; and refuters used to judge findings without the dimension's lens.
 
+## Trust model
+
+**What an agent may do without asking**, from the committed
+[`.claude/settings.json`](.claude/settings.json):
+
+- Edit files in the session's working directory. Unattended runs use
+  `--permission-mode acceptEdits`.
+- Run `bin/codex-review`, the only command on the allowlist.
+
+Everything else (`gh`, `git`, other shell commands, edits outside the working
+directory) goes through Claude Code's normal permission prompt. An unattended run has
+no one to answer that prompt, so those calls are refused. The nightly run therefore
+needs an allowlist you choose yourself; this repo does not ship one.
+
+**Always denied**, even when a prompt would be answered: force pushes, creating,
+deleting, or editing repos (which covers visibility), `gh secret`, printing the `gh`
+token or the environment, reading `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.codex`, and
+`.env` files, and editing `.claude/settings*.json`, so an agent cannot widen its own
+permissions.
+
+**Where a human decides.** [`CLAUDE.md`](CLAUDE.md) tells the agent to stop for paid
+services or credentials, anything that changes what is public or private, destructive
+or irreversible operations, new personal facts, and product direction. The agent labels
+those tasks `decision-needed` and moves on. This part is an instruction the agent
+follows, not code.
+
+**Untrusted input.**
+
+- *Issue text* reaches the agent's prompt, so a hostile issue is a prompt injection
+  risk. Two checks keep strangers out: an issue needs the `agent-ready` label, which
+  only people with triage or write access can add, and `bin/queue` only lists or
+  claims issues whose author is the repo owner or in that queue's `authors` list.
+  Issue text never passes through a shell: `bin/queue` calls `gh` with argument lists,
+  not a shell string.
+- *Review gate arguments* (`base`, `repoDir`) end up in agents' git commands and in
+  the Codex shell command, so both the gate and `bin/codex-review` reject anything
+  outside plain ref and path characters.
+- *The diff under review* is also untrusted: code can contain text aimed at the
+  reviewers. Codex reviews in its read-only sandbox. The Claude reviewers are told to
+  stay read-only, which is an instruction, not a sandbox.
+
+**Logs.** `bin/nightly` appends the run's final output to `logs/<date>.log`. `logs/`
+and `ops/` (local fallback reports) are gitignored. CI scans the full git history with
+gitleaks.
+
+**Not covered.** Deny rules match command prefixes, so a wrapped or rewritten command
+can get past them. There is no network restriction. Comments on a trusted issue can
+come from anyone, and an agent that reads them sees that text. For real isolation, run
+the agent in a container or VM.
+
 ## Running it
 
 Requirements: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), the
@@ -111,12 +162,14 @@ your repos.
 make check
 ```
 
-CI runs the same target on every push and pull request. It covers:
+CI runs the same target on every push and pull request, plus gitleaks over the full
+history and CodeQL. Dependabot keeps the pinned actions current. `make check` covers:
 
-- `bin/queue`: ranking, label filtering, claim and close calls, the evidence
-  requirement, and health flags, run against a fake `gh` (no network).
-- `review-gate.js`: the pass rule above, run with scripted stub agents (no model
-  calls).
+- `bin/queue`: ranking, label filtering, the trusted author check, claim and close
+  calls, the evidence requirement, and health flags, run against a fake `gh` (no
+  network).
+- `review-gate.js`: the pass rule above and the argument checks, run with scripted
+  stub agents (no model calls).
 - Shell and plist syntax: `shellcheck` on `bin/codex-review`, `zsh -n` on
   `bin/nightly`.
 
@@ -137,6 +190,7 @@ reviews are, and the skills are instructions to the agent, not enforced code.
 | `VISION.md`, `PLAN.md` | Original direction and build plan |
 | `scheduling/` | Opt in launchd job for the nightly run |
 | `tests/` | Tests for the queue and the gate's pass rule |
+| `SECURITY.md` | How to report a problem, and a summary of the trust model |
 
 ## Out of scope
 

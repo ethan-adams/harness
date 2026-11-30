@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # The only dependencies are the pinned GitHub Actions. The Python and Node code is
+  # stdlib only, with no manifest for pip or npm to update.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
