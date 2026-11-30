@@ -7,6 +7,11 @@
 Queues and labels are defined in queue.toml (repo root). Priority: priority label,
 then lowest issue number, then queue order in queue.toml.
 
+Only issues opened by a trusted author are listed or claimed. Trusted means the
+queue's `authors` list in queue.toml, or by default the repo owner. Issue text is
+untrusted input to the agent, so a stranger's issue must never reach it, even if
+someone labels it agent-ready by mistake.
+
   bin/queue list                 all agent-ready issues across queues, priority order
   bin/queue next                 the single issue /next should claim (no side effects)
   bin/queue health               per-queue starvation/stale-label report (no side effects)
@@ -27,7 +32,7 @@ DEFAULT_PRIORITY = 2.5  # unlabeled sits between medium and low
 SKIP_LABELS = {"agent-running", "decision-needed", "blocked"}
 TYPE_PLAYBOOK = {"code": "ship-code", "research": "ingest-source", "ops": "ops-run", "content": "content-batch", "pipeline": "pipeline-run"}
 # health thresholds (days): blocked issues escalate; a queue with ready work but no
-# completions is starved; a queue with neither is idle (nothing routed in — still a flag).
+# completions is starved; a queue with neither is idle (nothing routed in, still a flag).
 STALE_BLOCKED_DAYS = 3
 STARVED_DAYS = 4
 IDLE_DAYS = 7
@@ -40,6 +45,14 @@ def load_queues():
         return tomllib.load(f)["queues"]
 
 
+def trusted_authors(queue):
+    return set(queue.get("authors") or [queue["repo"].split("/", 1)[0]])
+
+
+def author_of(issue):
+    return (issue.get("author") or {}).get("login")
+
+
 def gh(args, check=True):
     result = subprocess.run(["gh"] + args, capture_output=True, text=True)
     if check and result.returncode != 0:
@@ -47,15 +60,20 @@ def gh(args, check=True):
     return result.stdout
 
 
-def fetch_ready(repo):
+def fetch_ready(queue):
+    repo = queue["repo"]
+    trusted = trusted_authors(queue)
     out = gh([
         "issue", "list", "--repo", repo, "--label", "agent-ready", "--state", "open",
-        "--json", "number,title,labels", "--limit", "100",
+        "--json", "number,title,labels,author", "--limit", "100",
     ])
     issues = []
     for issue in json.loads(out):
         labels = {l["name"] for l in issue["labels"]}
         if labels & SKIP_LABELS:
+            continue
+        if author_of(issue) not in trusted:
+            print(f"skipped {repo}#{issue['number']}: author {author_of(issue)} is not trusted", file=sys.stderr)
             continue
         priority = min((PRIORITY[l] for l in labels if l in PRIORITY), default=DEFAULT_PRIORITY)
         task_type = next((l.split(":", 1)[1] for l in sorted(labels) if l.startswith("type:")), None)
@@ -69,7 +87,7 @@ def fetch_ready(repo):
 def ranked():
     tasks = []
     for order, queue in enumerate(load_queues()):
-        for issue in fetch_ready(queue["repo"]):
+        for issue in fetch_ready(queue):
             issue["order"] = order
             issue["playbook"] = queue.get("default_playbook")
             tasks.append(issue)
@@ -89,17 +107,21 @@ def health():
         repo = queue["repo"]
         out = gh([
             "issue", "list", "--repo", repo, "--state", "open",
-            "--json", "number,title,labels,updatedAt", "--limit", "100",
+            "--json", "number,title,labels,updatedAt,author", "--limit", "100",
         ])
         open_issues = [
             {**i, "label_names": {l["name"] for l in i["labels"]}}
             for i in json.loads(out)
         ]
+        trusted = trusted_authors(queue)
 
         def with_label(name):
             return [i for i in open_issues if name in i["label_names"]]
 
-        ready = [i for i in with_label("agent-ready") if not (i["label_names"] & SKIP_LABELS)]
+        ready = [
+            i for i in with_label("agent-ready")
+            if not (i["label_names"] & SKIP_LABELS) and author_of(i) in trusted
+        ]
         out = gh([
             "issue", "list", "--repo", repo, "--state", "closed", "--label", "agent-ready",
             "--json", "closedAt", "--limit", "20",
@@ -114,7 +136,7 @@ def health():
             print(f"  blocked {age}d: #{issue['number']} {issue['title']}")
             if age >= STALE_BLOCKED_DAYS:
                 flags.append(
-                    f"{repo}#{issue['number']} blocked {age}d — escalate to decision-needed with framed options"
+                    f"{repo}#{issue['number']} blocked {age}d: escalate to decision-needed with framed options"
                 )
         for issue in with_label("decision-needed"):
             print(f"  decision-needed {age_days(issue['updatedAt'])}d: #{issue['number']} {issue['title']}")
@@ -124,9 +146,9 @@ def health():
                 print(f"  agent-running {age}d (stuck claim?): #{issue['number']} {issue['title']}")
 
         if ready and (done_age is None or done_age >= STARVED_DAYS):
-            flags.append(f"{repo} STARVED — {len(ready)} ready but {done_str}")
+            flags.append(f"{repo} STARVED: {len(ready)} ready but {done_str}")
         elif not ready and (done_age is None or done_age >= IDLE_DAYS):
-            flags.append(f"{repo} IDLE — nothing queued, {done_str}; route work in or retire the queue")
+            flags.append(f"{repo} IDLE: nothing queued, {done_str}; route work in or retire the queue")
 
     print()
     if flags:
@@ -135,6 +157,15 @@ def health():
             print(f"  - {flag}")
     else:
         print("no flags")
+
+
+def require_trusted(repo, num):
+    queue = next((q for q in load_queues() if q["repo"] == repo), None)
+    if queue is None:
+        sys.exit(f"{repo} is not a registered queue in queue.toml")
+    issue = json.loads(gh(["issue", "view", num, "--repo", repo, "--json", "author"]))
+    if author_of(issue) not in trusted_authors(queue):
+        sys.exit(f"refusing {repo}#{num}: author {author_of(issue)} is not trusted (see queue.toml authors)")
 
 
 def parse_ref(ref):
@@ -146,7 +177,7 @@ def parse_ref(ref):
 
 def fmt(task):
     type_str = f" type:{task['type']}" if task["type"] else ""
-    return f"{task['repo']}#{task['number']}{type_str} p{task['priority']:g} — {task['title']}"
+    return f"{task['repo']}#{task['number']}{type_str} p{task['priority']:g}: {task['title']}"
 
 
 def main():
@@ -173,6 +204,7 @@ def main():
             sys.exit(f"usage: bin/queue {cmd} <owner>/<repo>#<number>")
         repo, num = parse_ref(argv[1])
         if cmd == "claim":
+            require_trusted(repo, num)
             gh(["issue", "edit", num, "--repo", repo, "--add-label", "agent-running"])
             gh(["issue", "comment", num, "--repo", repo, "--body", "Claimed by harness."])
             print(f"claimed {repo}#{num}")

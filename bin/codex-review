@@ -23,6 +23,16 @@ if [ -z "$repo" ] || [ -z "$base" ]; then
   echo "usage: bin/codex-review --repo <abs-path> --base <ref>" >&2
   exit 2
 fi
+# base is interpolated into the prompt that tells Codex which git commands to run, so
+# accept only plain ref characters. repo must be an existing absolute directory.
+case "$base" in
+  -* | *[!A-Za-z0-9._/@^~-]*) echo "base is not a plain git ref: $base" >&2; exit 2 ;;
+esac
+case "$repo" in
+  /*) ;;
+  *) echo "repo must be an absolute path: $repo" >&2; exit 2 ;;
+esac
+[ -d "$repo" ] || { echo "repo is not a directory: $repo" >&2; exit 2; }
 
 schema="$(mktemp)" out="$(mktemp)"
 trap 'rm -f "$schema" "$out"' EXIT

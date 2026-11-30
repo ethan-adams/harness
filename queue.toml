@@ -1,6 +1,9 @@
 # Registered task queues. bin/queue reads this; wiki/index.md mirrors it for humans.
 # Priority order across repos: priority label first, then lowest issue number,
 # repos in listed order as the final tiebreak.
+#
+# Only issues opened by a trusted author are queued. By default that is the repo
+# owner. To trust more people on one queue, add: authors = ["owner", "teammate"]
 
 [[queues]]
 repo = "ethan-adams/harness"

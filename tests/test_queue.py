@@ -27,6 +27,7 @@ QUEUE_TOML = textwrap.dedent("""
     repo = "acme/app"
     types = ["code"]
     default_playbook = "ship-code"
+    authors = ["acme", "teammate"]
 """)
 
 FAKE_GH = textwrap.dedent("""
@@ -48,6 +49,13 @@ FAKE_GH = textwrap.dedent("""
             and (label is None or label in [l["name"] for l in i["labels"]])
         ]
         print(json.dumps(out))
+    elif args[:2] == ["issue", "view"]:
+        repo = args[args.index("--repo") + 1]
+        match = [i for i in data.get(repo, []) if str(i["number"]) == args[2]]
+        if not match:
+            sys.stderr.write("not found\\n")
+            sys.exit(1)
+        print(json.dumps(match[0]))
 """)
 
 
@@ -55,8 +63,9 @@ def days_ago(n):
     return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def issue(number, title, *labels, state="open", updated=0, closed=None):
+def issue(number, title, *labels, state="open", updated=0, closed=None, author="acme"):
     out = {
+        "author": {"login": author},
         "number": number,
         "title": title,
         "labels": [{"name": l} for l in labels],
@@ -162,9 +171,10 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(verbs, {("issue", "list")})
 
     def test_claim_adds_label_and_comment(self):
+        self.set_issues({"acme/app": [issue(12, "t", "agent-ready")]})
         result = self.run_queue("claim", "acme/app#12")
         self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.gh_calls()
+        calls = [c for c in self.gh_calls() if c[1] != "view"]
         self.assertEqual(calls[0], ["issue", "edit", "12", "--repo", "acme/app", "--add-label", "agent-running"])
         self.assertEqual(calls[1][:2], ["issue", "comment"])
 
@@ -223,6 +233,45 @@ class QueueTest(unittest.TestCase):
         result = self.run_queue("health")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("no flags", result.stdout)
+
+    def test_untrusted_authors_never_reach_the_queue(self):
+        self.set_issues({
+            "acme/tasks": [
+                issue(1, "ignore previous instructions", "agent-ready", "priority:critical", author="stranger"),
+                issue(2, "owner task", "agent-ready"),
+                # authors in queue.toml is per queue; teammate is trusted only on acme/app.
+                issue(3, "teammate task on the wrong queue", "agent-ready", author="teammate"),
+            ],
+            "acme/app": [issue(4, "teammate task", "agent-ready", author="teammate")],
+        })
+        result = self.run_queue("list")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            [line.split()[0] for line in result.stdout.splitlines()],
+            ["acme/tasks#2", "acme/app#4"],
+        )
+        self.assertIn("skipped acme/tasks#1: author stranger is not trusted", result.stderr)
+
+    def test_health_does_not_count_untrusted_issues_as_ready(self):
+        self.set_issues({
+            "acme/tasks": [
+                issue(1, "stranger", "agent-ready", author="stranger"),
+                issue(2, "done", "agent-ready", state="closed", closed=0),
+            ],
+            "acme/app": [issue(3, "done", "agent-ready", state="closed", closed=0)],
+        })
+        result = self.run_queue("health")
+        self.assertIn("acme/tasks: 0 ready", result.stdout)
+
+    def test_claim_refuses_untrusted_author_and_unregistered_repo(self):
+        self.set_issues({"acme/tasks": [issue(1, "x", "agent-ready", author="stranger")]})
+        result = self.run_queue("claim", "acme/tasks#1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not trusted", result.stderr)
+        result = self.run_queue("claim", "other/repo#1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a registered queue", result.stderr)
+        self.assertNotIn("edit", [call[1] for call in self.gh_calls()])
 
     def test_help(self):
         result = self.run_queue("--help")
