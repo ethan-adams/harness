@@ -219,8 +219,10 @@ results.forEach((r, i) => {
 })
 
 const confirmed = results.filter(Boolean).flat().filter(Boolean).filter(f => f.survives).concat(codexFallback)
-const blockers = confirmed.filter(f => f.severity === 'blocker')
+// Anything not marked minor blocks. The schema asks for blocker or minor, but a
+// surviving finding with a missing or misspelled severity must not vanish.
 const minors = confirmed.filter(f => f.severity === 'minor')
+const blockers = confirmed.filter(f => f.severity !== 'minor')
 const gatePassed = blockers.length === 0 && failedDimensions.length === 0
 
 log(
