@@ -10,12 +10,15 @@ then lowest issue number, then queue order in queue.toml.
 Only issues opened by a trusted author are listed or claimed. Trusted means the
 queue's `authors` list in queue.toml, or by default the repo owner. Issue text is
 untrusted input to the agent, so a stranger's issue must never reach it, even if
-someone labels it agent-ready by mistake.
+someone labels it agent-ready by mistake. The same goes for comments: anyone can
+comment on a public issue, so `show` prints only comments written by trusted authors.
+Agents read a task with `show`, not with `gh issue view`.
 
   bin/queue list                 all agent-ready issues across queues, priority order
   bin/queue next                 the single issue /next should claim (no side effects)
   bin/queue health               per-queue starvation/stale-label report (no side effects)
-  bin/queue claim <repo>#<num>   add agent-running + claim comment
+  bin/queue show <repo>#<num>    title, body, and trusted comments of one task (no side effects)
+  bin/queue claim <repo>#<num>   add agent-running + claim comment (open, agent-ready, trusted only)
   bin/queue release <repo>#<num> remove agent-running (put it back)
   bin/queue done <repo>#<num> -m "evidence"   comment + close + remove agent-running
 """
@@ -115,13 +118,18 @@ def health():
         ]
         trusted = trusted_authors(queue)
 
+        # Titles are issue text. Only trusted authors' issues are printed or flagged,
+        # whatever label they carry: /batch reads and answers every flagged issue.
+        hidden = [
+            i for i in open_issues
+            if author_of(i) not in trusted and i["label_names"] & (SKIP_LABELS | {"agent-ready"})
+        ]
+        open_issues = [i for i in open_issues if author_of(i) in trusted]
+
         def with_label(name):
             return [i for i in open_issues if name in i["label_names"]]
 
-        ready = [
-            i for i in with_label("agent-ready")
-            if not (i["label_names"] & SKIP_LABELS) and author_of(i) in trusted
-        ]
+        ready = [i for i in with_label("agent-ready") if not (i["label_names"] & SKIP_LABELS)]
         out = gh([
             "issue", "list", "--repo", repo, "--state", "closed", "--label", "agent-ready",
             "--json", "closedAt", "--limit", "20",
@@ -130,6 +138,8 @@ def health():
         done_age = age_days(max(closed)) if closed else None
         done_str = f"last completed {done_age}d ago" if done_age is not None else "never completed a task"
         print(f"{repo}: {len(ready)} ready, {done_str}")
+        if hidden:
+            print(f"  {len(hidden)} labeled issue(s) from untrusted authors hidden")
 
         for issue in with_label("blocked"):
             age = age_days(issue["updatedAt"])
@@ -159,13 +169,49 @@ def health():
         print("no flags")
 
 
-def require_trusted(repo, num):
+def require_registered(repo):
     queue = next((q for q in load_queues() if q["repo"] == repo), None)
     if queue is None:
         sys.exit(f"{repo} is not a registered queue in queue.toml")
-    issue = json.loads(gh(["issue", "view", num, "--repo", repo, "--json", "author"]))
+    return queue
+
+
+def trusted_issue(repo, num, fields):
+    """Fetch one issue fresh and return it only if a trusted author opened it."""
+    queue = require_registered(repo)
+    issue = json.loads(gh(["issue", "view", num, "--repo", repo, "--json", f"author,{fields}"]))
     if author_of(issue) not in trusted_authors(queue):
         sys.exit(f"refusing {repo}#{num}: author {author_of(issue)} is not trusted (see queue.toml authors)")
+    return issue, trusted_authors(queue)
+
+
+def require_claimable(repo, num):
+    # Checked on fresh data at claim time, so a ref passed by hand gets the same gate
+    # as the queue head: open, approved with agent-ready, and not parked or claimed.
+    issue, _ = trusted_issue(repo, num, "labels,state")
+    labels = {l["name"] for l in issue.get("labels") or []}
+    if str(issue.get("state", "")).upper() != "OPEN":
+        sys.exit(f"refusing {repo}#{num}: issue is not open")
+    if "agent-ready" not in labels:
+        sys.exit(f"refusing {repo}#{num}: no agent-ready label")
+    if labels & SKIP_LABELS:
+        sys.exit(f"refusing {repo}#{num}: labeled {', '.join(sorted(labels & SKIP_LABELS))}")
+
+
+def show(repo, num):
+    issue, trusted = trusted_issue(repo, num, "title,body,labels,state,comments")
+    labels = ", ".join(sorted(l["name"] for l in issue.get("labels") or [])) or "none"
+    print(f"{repo}#{num}: {issue.get('title', '')}")
+    print(f"state: {str(issue.get('state', '')).lower()}  labels: {labels}")
+    print()
+    print(issue.get("body") or "(no description)")
+    comments = issue.get("comments") or []
+    kept = [c for c in comments if author_of(c) in trusted]
+    for comment in kept:
+        print(f"\n--- comment by {author_of(comment)} ---")
+        print(comment.get("body") or "")
+    if len(kept) != len(comments):
+        print(f"\n{len(comments) - len(kept)} comment(s) from untrusted authors hidden")
 
 
 def parse_ref(ref):
@@ -199,12 +245,15 @@ def main():
             print(f"playbook: {TYPE_PLAYBOOK.get(task['type'], task['playbook'])}")
     elif cmd == "health":
         health()
-    elif cmd in {"claim", "release", "done"}:
+    elif cmd in {"show", "claim", "release", "done"}:
         if len(argv) < 2:
             sys.exit(f"usage: bin/queue {cmd} <owner>/<repo>#<number>")
         repo, num = parse_ref(argv[1])
-        if cmd == "claim":
-            require_trusted(repo, num)
+        require_registered(repo)
+        if cmd == "show":
+            show(repo, num)
+        elif cmd == "claim":
+            require_claimable(repo, num)
             gh(["issue", "edit", num, "--repo", repo, "--add-label", "agent-running"])
             gh(["issue", "comment", num, "--repo", repo, "--body", "Claimed by harness."])
             print(f"claimed {repo}#{num}")
