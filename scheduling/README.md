@@ -20,6 +20,8 @@ It runs at 02:30 daily (edit `StartCalendarInterval` to change). The Mac must be
 awake at that time, so use `caffeinate` or a `pmset` wake schedule.
 
 **Not enabled by default.** Unattended runs use `--permission-mode acceptEdits` plus
-the allowlist in `.claude/settings.json`. Review that permission surface once before
+the allowlist in `.claude/settings.json` and the extra deny rules in
+`scheduling/unattended-settings.json` (no edits to the harness itself). Logs are
+created readable by the owner only. Review that permission surface once before
 turning the job on. The fallback mechanism is a Claude Code scheduled cloud agent
 (`/schedule`) if launchd proves flaky.

@@ -17,15 +17,24 @@ set -euo pipefail
 # cron, or a shell — and --dry-run validates the exact environment the real run uses.
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
+# The log holds the whole batch report, which can quote private notes. Keep it
+# readable by the owner only.
+umask 077
+
 HARNESS_DIR="${0:a:h:h}"
 LOG_DIR="$HARNESS_DIR/logs"
 mkdir -p "$LOG_DIR"
+chmod 700 "$LOG_DIR"
+# Extra deny rules for runs with nobody watching: the agent may not edit the harness
+# itself (scripts it can run, the trusted author list, skills, the review gate).
+UNATTENDED_SETTINGS="$HARNESS_DIR/scheduling/unattended-settings.json"
+[[ -f "$UNATTENDED_SETTINGS" ]] || { echo "MISSING: $UNATTENDED_SETTINGS"; exit 1 }
 STAMP="$(date +%Y-%m-%d)"
 
 # Deliberately no --model override: the unattended orchestrator has no human backstop,
 # so it stays on the session's top model; delegated agents tier down to opus/sonnet
 # per CLAUDE.md model tiering (decided with Ethan 2026-07-18).
-CMD=(claude -p "/batch 5" --permission-mode acceptEdits)
+CMD=(claude -p "/batch 5" --permission-mode acceptEdits --settings "$UNATTENDED_SETTINGS")
 
 if [[ "${1:-}" == "--dry-run" ]]; then
   echo "would run: cd $HARNESS_DIR && ${CMD[@]} >> $LOG_DIR/$STAMP.log"
