@@ -116,12 +116,24 @@ permissions.
 Issue text goes straight into the agent's prompt, so a hostile issue could try a
 prompt injection. Two things keep strangers out. Only people with triage or write
 access can add the `agent-ready` label, and `bin/queue` only takes issues opened by
-the owner or a listed author. Issue text never goes through a shell either.
+the owner or a listed author. `bin/queue claim` checks both again on fresh data.
+Anyone can comment on a public issue, so agents read a task with `bin/queue show`,
+which prints only comments from trusted authors. `bin/queue health` hides labeled
+issues from anyone else. Issue text never goes through a shell either.
 `bin/queue` calls `gh` with argument lists.
 
+The nightly run also loads
+[`scheduling/unattended-settings.json`](scheduling/unattended-settings.json). It
+denies edits to the harness itself: `bin/`, `queue.toml`, `CLAUDE.md`, `.claude/`,
+`scheduling/`, and a few files in the home folder that run code at login. Without
+it, an agent that may edit its working directory and run `bin/codex-review` could
+rewrite that script and run anything.
+
 What this doesn't cover: the deny rules match command prefixes, so a wrapped
-command can get around them. There's no network restriction. Anyone can comment on
-a trusted issue, and the agent reads comments. And the Claude reviewers stay read
+command can get around them. There's no network restriction. The comment filter
+only works if the agent reads tasks through `bin/queue show`, which the skills tell
+it to do but nothing forces. Someone with write access can edit a trusted author's
+issue or comment. And the Claude reviewers stay read
 only because they're told to, not because something stops them. If you want real
 isolation, run it in a container or a VM. More in [SECURITY.md](SECURITY.md).
 
@@ -135,6 +147,7 @@ for `bin/queue`, and optionally the Codex CLI.
 bin/queue list                       # ready tasks across all queues, in order
 bin/queue next                       # the task /next would take, and its playbook
 bin/queue health                     # stuck queues and stale labels
+bin/queue show owner/repo#12         # the task text, trusted comments only
 bin/queue claim owner/repo#12        # mark claimed
 bin/queue done owner/repo#12 -m "evidence"
 ```

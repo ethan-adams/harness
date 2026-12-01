@@ -14,6 +14,10 @@ short:
 
 - Issue text is untrusted input. `bin/queue` only queues or claims issues opened by a
   trusted author (the repo owner by default, or the `authors` list in `queue.toml`).
+  `bin/queue show` drops comments from anyone else, and `bin/queue health` hides
+  their labeled issues.
+- The nightly run loads `scheduling/unattended-settings.json`, which denies edits to
+  the harness's own scripts, queue config, skills, and schedule.
 - Arguments that end up in shell commands or agent git commands are checked against a
   plain character set before use (`bin/codex-review`, `review-gate.js`), and
   `bin/queue` never passes issue text through a shell.
