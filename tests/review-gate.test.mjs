@@ -175,3 +175,14 @@ test('custom dimensions replace the defaults and codex can be turned off', async
   assert.equal(result.gatePassed, true)
   assert.deepEqual(calls, ['find:privacy'])
 })
+
+test('a surviving finding with an unknown severity blocks instead of vanishing', async () => {
+  for (const severity of ['critical', 'Blocker', undefined]) {
+    const { result } = await runGate({
+      'find:correctness': { findings: [finding(severity)] },
+      'refute:src/a.js:10': keep,
+    })
+    assert.equal(result.gatePassed, false, String(severity))
+    assert.equal(result.blockers.length, 1, String(severity))
+  }
+})
