@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(bin/**)",
+      "Edit(queue.toml)",
+      "Edit(CLAUDE.md)",
+      "Edit(.claude/**)",
+      "Edit(scheduling/**)",
+      "Edit(~/.claude/**)",
+      "Edit(~/Library/LaunchAgents/**)",
+      "Edit(~/.zshenv)",
+      "Edit(~/.zshrc)",
+      "Edit(~/.zprofile)",
+      "Edit(~/.gitconfig)",
+      "Edit(~/.config/git/**)"
+    ]
+  }
+}
